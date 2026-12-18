@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.conch"
+          path="/org/gnome/shell/extensions/conch/">
+    <key name="toggle-read" type="as">
+      <default><![CDATA[['<Super>r']]]></default>
+      <summary>Toggle read aloud</summary>
+      <description>
+        Key combination that starts reading the current selection, or stops
+        reading if the overlay is already visible.
+      </description>
+    </key>
+    <key name="stop-read" type="as">
+      <default><![CDATA[['Escape']]]></default>
+      <summary>Stop reading</summary>
+      <description>
+        Key combination that dismisses the overlay. Only bound while the
+        overlay is visible.
+      </description>
+    </key>
+    <key name="overlay-x" type="i">
+      <default>-1</default>
+      <summary>Overlay horizontal position</summary>
+      <description>Saved overlay position. -1 means "place near the pointer".</description>
+    </key>
+    <key name="overlay-y" type="i">
+      <default>-1</default>
+      <summary>Overlay vertical position</summary>
+      <description>Saved overlay position. -1 means "place near the pointer".</description>
+    </key>
+    <key name="font-size" type="i">
+      <default>18</default>
+      <range min="10" max="40"/>
+      <summary>Overlay font size</summary>
+    </key>
+    <key name="opacity" type="d">
+      <default>0.95</default>
+      <range min="0.3" max="1.0"/>
+      <summary>Overlay opacity</summary>
+    </key>
+  </schema>
+</schemalist>

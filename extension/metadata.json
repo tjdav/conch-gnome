@@ -1,0 +1,7 @@
+{
+  "uuid": "conch@local",
+  "name": "Conch",
+  "description": "Read any selected text aloud with a natural local voice, with a floating highlight overlay.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "settings-schema": "org.gnome.shell.extensions.conch"
+}

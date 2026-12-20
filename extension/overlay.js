@@ -51,6 +51,8 @@ export const ConchOverlay = GObject.registerClass({
         this._closeButton = new St.Button({
             style_class: 'conch-button',
             can_focus: false,
+            reactive: true,
+            track_hover: true,
             child: new St.Icon({
                 icon_name: 'window-close-symbolic',
                 icon_size: 16,
@@ -72,8 +74,16 @@ export const ConchOverlay = GObject.registerClass({
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
             x_expand: true,
+            reactive: true,
         });
-        this._scroll.set_child(this._label);
+        // In St 18 (GNOME 50) ScrollView only accepts StScrollable children,
+        // and St.Label is not one - St.BoxLayout is.
+        this._scrollContent = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+        });
+        this._scrollContent.add_child(this._label);
+        this._scroll.set_child(this._scrollContent);
         this.add_child(this._scroll);
 
         // Drag the panel by its header. Clutter 18 (GNOME 50) removed
@@ -111,7 +121,6 @@ export const ConchOverlay = GObject.registerClass({
         });
 
         Main.layoutManager.addChrome(this, {
-            affectsInputRegion: true,
             affectsStruts: false,
             trackFullscreen: false,
         });

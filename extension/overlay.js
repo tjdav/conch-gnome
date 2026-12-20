@@ -422,7 +422,7 @@ export const ConchOverlay = GObject.registerClass({
             cursor = pos;
         }
         markup += GLib.markup_escape_text(this._fullText.slice(cursor), -1);
-        this._label.set_markup(markup);
+        this._label.clutter_text.set_markup(markup);
     }
 
     _scrollToSentence() {
@@ -516,7 +516,8 @@ export const ConchOverlay = GObject.registerClass({
                 pointerY >= monitor.y && pointerY < monitor.y + monitor.height)
                 return monitor;
         }
-        return Main.layoutManager.primaryMonitor;
+        return Main.layoutManager.primaryMonitor ??
+            {x: 0, y: 0, width: 1024, height: 768};
     }
 
     _clampToCurrentMonitor() {

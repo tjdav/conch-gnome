@@ -70,11 +70,28 @@ export default class ConchExtension extends Extension {
             cmd: 'speak',
             text,
             engine: this._settings.get_string('engine'),
-            voice: this._settings.get_string('voice'),
-            speed: this._settings.get_double('speed'),
-            breeze_url: this._settings.get_string('breeze-url'),
+            params: this._engineParams(),
         });
         this._addStopKeybinding();
+    }
+
+    _engineParams() {
+        if (this._settings.get_string('engine') === 'breeze') {
+            return {
+                url: this._settings.get_string('breeze-url'),
+                instruction: this._settings.get_string('breeze-instruction'),
+                cfg_scale: this._settings.get_double('breeze-cfg-scale'),
+                seed: this._settings.get_int('breeze-seed'),
+                ref_audio: this._settings.get_string('breeze-ref-audio'),
+                ref_text: this._settings.get_string('breeze-ref-text'),
+            };
+        }
+
+        return {
+            voice: this._settings.get_string('kokoro-voice'),
+            speed: this._settings.get_double('kokoro-speed'),
+            lang: this._settings.get_string('kokoro-lang'),
+        };
     }
 
     _onControl(action) {

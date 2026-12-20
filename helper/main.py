@@ -72,7 +72,7 @@ def download_models():
 class StubProvider:
     """Dev-only tone provider, used with --stub when no model is installed."""
 
-    def synthesize(self, text, voice=None, speed=None):
+    def synthesize(self, text, params):
         from tts.base import AudioClip
         rate = 24000
         duration = min(2.0, 0.08 * len(text.split()) + 0.2)
@@ -96,7 +96,8 @@ class Providers:
 
         if engine == "breeze":
             from tts.breeze import BreezeProvider, DEFAULT_URL
-            return BreezeProvider(command.get("breeze_url") or DEFAULT_URL)
+            url = (command.get("params") or {}).get("url") or DEFAULT_URL
+            return BreezeProvider(url)
 
         if engine == "kokoro":
             if self._kokoro is None:
@@ -127,12 +128,11 @@ class Reader:
         self._sentences = []
         self._index = 0
         self._provider = None
-        self._voice = None
-        self._speed = None
+        self._params = {}
         self._thread = None
         self._wav_dir = Path(tempfile.mkdtemp(prefix="conch-"))
 
-    def speak(self, text, provider, voice=None, speed=None):
+    def speak(self, text, provider, params=None):
         sentences = split_sentences(text)
         if not sentences:
             emit({"event": "finished"})
@@ -150,8 +150,7 @@ class Reader:
             self._sentences = sentences
             self._index = 0
             self._provider = provider
-            self._voice = voice
-            self._speed = speed
+            self._params = params or {}
 
         self._thread = threading.Thread(
             target=self._run, args=(generation,), daemon=True)
@@ -188,14 +187,13 @@ class Reader:
                 self._index += 1
                 total = len(self._sentences)
                 provider = self._provider
-                voice = self._voice
-                speed = self._speed
+                params = self._params
 
             emit({"event": "started", "index": index, "total": total,
                   "text": sentence})
 
             try:
-                clip = provider.synthesize(sentence, voice=voice, speed=speed)
+                clip = provider.synthesize(sentence, params)
             except Exception as error:
                 emit({"event": "error", "message": str(error)})
                 return
@@ -266,8 +264,7 @@ def main():
                 emit({"event": "error", "message": str(error)})
                 continue
             reader.speak(command.get("text", ""), provider,
-                         voice=command.get("voice"),
-                         speed=command.get("speed"))
+                         params=command.get("params"))
         elif name == "pause":
             reader.pause()
         elif name == "resume":

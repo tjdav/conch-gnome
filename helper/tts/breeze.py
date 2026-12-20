@@ -1,6 +1,8 @@
 """Breeze TTS 2 provider, talking to a local Breeze streaming API."""
 
+import mimetypes
 import uuid
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -16,20 +18,31 @@ TIMEOUT_SECONDS = 120
 class BreezeProvider(TtsProvider):
     """Speaks through a Breeze TTS 2 streaming server on localhost.
 
-    The server streams mono s16le PCM (see the X-Sample-Rate header). Kokoro
-    voices do not apply here; Breeze's own `instruction` field is left for a
-    later settings page.
+    The server streams mono s16le PCM (see the X-Sample-Rate header) for a
+    multipart request carrying text, an optional instruction, cfg scale, seed
+    and an optional reference clip + transcript for voice cloning.
     """
 
     def __init__(self, url=DEFAULT_URL):
         self._url = url.rstrip("/")
 
-    def synthesize(self, text, voice=None, speed=None):
+    def synthesize(self, text, params):
+        fields = {"text": text, "seed": str(params.get("seed", 42))}
+
+        instruction = (params.get("instruction") or "").strip()
+        if instruction:
+            fields["instruction"] = instruction
+
+        cfg_scale = params.get("cfg_scale")
+        if cfg_scale is not None:
+            fields["cfg_scale"] = str(cfg_scale)
+
+        file_part = self._reference_part(params)
+
         boundary = uuid.uuid4().hex
-        body = self._multipart({"text": text, "seed": "42"}, boundary)
         request = Request(
             f"{self._url}/v1/audio/speech",
-            data=body,
+            data=self._multipart(fields, boundary, file_part),
             headers={"Content-Type":
                      f"multipart/form-data; boundary={boundary}"},
             method="POST",
@@ -61,7 +74,26 @@ class BreezeProvider(TtsProvider):
         return AudioClip(samples=samples, sample_rate=sample_rate)
 
     @staticmethod
-    def _multipart(fields, boundary):
+    def _reference_part(params):
+        ref_audio = (params.get("ref_audio") or "").strip()
+        ref_text = (params.get("ref_text") or "").strip()
+        if not ref_audio and not ref_text:
+            return None
+        if not ref_audio or not ref_text:
+            raise RuntimeError(
+                "Breeze voice cloning needs both reference audio and its "
+                "transcript.")
+
+        path = Path(ref_audio)
+        if not path.is_file():
+            raise RuntimeError(f"Reference audio not found: {ref_audio}")
+
+        content_type = mimetypes.guess_type(path.name)[0] or \
+            "application/octet-stream"
+        return (path.name, content_type, path.read_bytes())
+
+    @staticmethod
+    def _multipart(fields, boundary, file_part=None):
         parts = []
         for name, value in fields.items():
             parts.append(f"--{boundary}\r\n".encode())
@@ -69,5 +101,16 @@ class BreezeProvider(TtsProvider):
                 f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode())
             parts.append(str(value).encode())
             parts.append(b"\r\n")
+
+        if file_part is not None:
+            filename, content_type, data = file_part
+            parts.append(f"--{boundary}\r\n".encode())
+            parts.append(
+                f'Content-Disposition: form-data; name="ref_audio"; '
+                f'filename="{filename}"\r\n'.encode())
+            parts.append(f"Content-Type: {content_type}\r\n\r\n".encode())
+            parts.append(data)
+            parts.append(b"\r\n")
+
         parts.append(f"--{boundary}--\r\n".encode())
         return b"".join(parts)

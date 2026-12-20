@@ -21,9 +21,11 @@ Next: **M2** - karaoke highlight, appearance settings, audio cache.
 ## Voice engines
 
 - **Kokoro** (default): local ONNX voice on the CPU, ~120 MB of model files,
-  no server. Voices and speed are configurable.
+  no server. Configurable voice, language and speed.
 - **Breeze TTS 2** (optional): higher quality, needs a CUDA GPU and a running
-  local Breeze inference server. Conch talks to it over its streaming API
+  local Breeze inference server. Configurable instruction (with presets),
+  instruction strength, seed, and voice cloning from reference audio plus its
+  transcript. Conch talks to it over its streaming API
   (`POST /v1/audio/speech`, raw s16le PCM). Start the server per the
   [breeze-tts](https://github.com/breezeblue-ai/breeze-tts) instructions, then
   pick "Breeze TTS 2" in Conch's preferences. Note: Breeze's weights are

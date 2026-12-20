@@ -43,14 +43,18 @@
       <summary>Path to the conchd helper</summary>
       <description>Absolute path of the helper launcher. Empty means not configured.</description>
     </key>
-    <key name="voice" type="s">
+    <key name="kokoro-voice" type="s">
       <default>'af_heart'</default>
       <summary>Kokoro voice</summary>
     </key>
-    <key name="speed" type="d">
+    <key name="kokoro-speed" type="d">
       <default>1.0</default>
       <range min="0.5" max="2.0"/>
-      <summary>Speech speed</summary>
+      <summary>Kokoro speech speed</summary>
+    </key>
+    <key name="kokoro-lang" type="s">
+      <default>'en-us'</default>
+      <summary>Kokoro language</summary>
     </key>
     <key name="engine" type="s">
       <default>'kokoro'</default>
@@ -60,6 +64,28 @@
     <key name="breeze-url" type="s">
       <default>'http://127.0.0.1:7860'</default>
       <summary>Breeze TTS server URL</summary>
+    </key>
+    <key name="breeze-instruction" type="s">
+      <default>''</default>
+      <summary>Breeze voice instruction</summary>
+      <description>Natural-language direction for voice design or delivery.</description>
+    </key>
+    <key name="breeze-cfg-scale" type="d">
+      <default>4.0</default>
+      <range min="1.0" max="10.0"/>
+      <summary>Breeze instruction strength</summary>
+    </key>
+    <key name="breeze-seed" type="i">
+      <default>42</default>
+      <summary>Breeze sampling seed</summary>
+    </key>
+    <key name="breeze-ref-audio" type="s">
+      <default>''</default>
+      <summary>Reference audio path for Breeze voice cloning</summary>
+    </key>
+    <key name="breeze-ref-text" type="s">
+      <default>''</default>
+      <summary>Transcript of the Breeze reference audio</summary>
     </key>
   </schema>
 </schemalist>

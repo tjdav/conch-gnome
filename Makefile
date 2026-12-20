@@ -1,7 +1,7 @@
 UUID := conch@local
 EXTENSION_DIR := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 
-.PHONY: all schemas install uninstall enable disable nested-shell
+.PHONY: all schemas install uninstall enable disable nested-shell helper-venv models configure
 
 all: schemas
 
@@ -25,3 +25,13 @@ disable:
 
 nested-shell:
 	dbus-run-session -- gnome-shell --nested --wayland
+
+helper-venv:
+	python3 -m venv --system-site-packages helper/.venv
+	helper/.venv/bin/pip install -r helper/requirements.txt
+
+models: helper-venv
+	helper/conchd --download-models
+
+configure:
+	dconf write /org/gnome/shell/extensions/conch/helper-path "'$(CURDIR)/helper/conchd'"

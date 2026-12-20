@@ -5,34 +5,35 @@ Made for people who struggle with long or dense text.
 
 Select any text anywhere, press **Super+R**, and Conch reads it out loud in a
 natural voice while a small picture-in-picture panel shows the text and
-highlights what is being spoken. Drag the panel anywhere.
+tracks what is being spoken. The panel can be dragged anywhere.
 
 Everything runs on your machine. No cloud services.
 
 ## Status
 
-**M0 (skeleton):** extension loads, shortcut fires, selection is captured,
-overlay displays the text.
+**M1 (voice):** the extension reads the selection (PRIMARY -> CLIPBOARD) and
+the `conchd` helper speaks it sentence by sentence with Kokoro ONNX, played
+through GStreamer. Overlay controls: pause/resume, stop, next.
 
-Next: **M1** - local voice (Kokoro ONNX) plus playback through the `conchd`
-helper.
+Next: **M2** - karaoke highlight, appearance settings, audio cache.
 
 ## Requirements
 
 - GNOME Shell 45-50 (developed and tested on 50, Wayland)
-- M1+: Python 3.10+ and the Kokoro ONNX model (downloaded on first run)
+- Python 3.10+ with PyGObject (system package) for the helper
 
-## Development install
+## Setup
 
 ```sh
-make install     # compiles schemas and symlinks the extension into place
-# restart the shell (log out/in on Wayland) so it is picked up, then:
-make enable
+make install       # compile schemas and symlink the extension into place
+make helper-venv   # python dependencies for the helper (uses system PyGObject)
+make models        # download the Kokoro voice (~120 MB) into ~/.local/share/conch/
+make configure     # point the extension at ./helper/conchd (dconf)
+make enable        # after a shell restart has picked the extension up
 ```
 
-`make uninstall` removes the symlink. `make nested-shell` starts a nested GNOME
-Shell session for testing without logging out - but nested sessions need the
-extension copied in before the nested shell starts.
+On Wayland a new extension is only loaded after logging out and back in.
+The overlay's controls and shortcut are then live immediately.
 
 ## Layout
 
@@ -41,10 +42,25 @@ extension/            GNOME Shell extension (GJS, ESM)
   extension.js        entry point: keybinding, wiring
   selection.js        PRIMARY -> CLIPBOARD selection capture
   overlay.js          draggable always-on-top PIP panel
+  reader.js           conchd subprocess + JSON-lines protocol
   prefs.js            preferences UI
   schemas/            gsettings schema
-helper/               conchd: text-to-speech + playback (arrives in M1)
+helper/               conchd: local text-to-speech and playback
+  main.py             protocol loop, sentence queue
+  player.py           GStreamer playback with pause/resume/skip
+  sentence.py         text chunking
+  tts/                provider interface + Kokoro provider
+  tests/              unit tests
 ```
+
+## Development
+
+- `make nested-shell` - nested shell for iterating (GNOME 50: use `gnome-shell --devkit`)
+- `helper/.venv/bin/python -m unittest discover -s helper/tests -v` - helper tests
+- `{ echo '{"cmd":"speak","text":"Hello."}'; sleep 3; } | helper/conchd --stub --silent` -
+  exercise the protocol without playing sound
+- The extension in this project is also load-tested in a headless GNOME Shell:
+  `timeout 20s dbus-run-session -- gnome-shell --headless --wayland --no-x11`
 
 ## Roadmap
 

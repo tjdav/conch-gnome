@@ -4,6 +4,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import {ConchOverlay} from './overlay.js';
+import {ConchReader} from './reader.js';
 import {readSelection} from './selection.js';
 
 const TOGGLE_KEY = 'toggle-read';
@@ -11,12 +12,16 @@ const STOP_KEY = 'stop-read';
 
 export default class ConchExtension extends Extension {
     enable() {
-        console.log('Conch: enabled (M0.2)');
         this._settings = this.getSettings();
         this._stopBound = false;
 
         this._overlay = new ConchOverlay(this._settings);
         this._overlay.connect('closed', () => this._hideReading());
+        this._overlay.connect('control',
+            (_overlay, action) => this._onControl(action));
+
+        this._reader = new ConchReader(this._settings);
+        this._reader.listen(event => this._onReaderEvent(event));
 
         Main.wm.addKeybinding(TOGGLE_KEY, this._settings,
             Meta.KeyBindingFlags.NONE,
@@ -27,6 +32,9 @@ export default class ConchExtension extends Extension {
     disable() {
         Main.wm.removeKeybinding(TOGGLE_KEY);
         this._removeStopKeybinding();
+
+        this._reader.destroy();
+        this._reader = null;
 
         this._overlay.destroy();
         this._overlay = null;
@@ -57,12 +65,42 @@ export default class ConchExtension extends Extension {
             return;
         }
 
-        this._overlay.showText(text);
+        this._overlay.showReading(text);
+        this._reader.send({
+            cmd: 'speak',
+            text,
+            voice: this._settings.get_string('voice'),
+            speed: this._settings.get_double('speed'),
+        });
         this._addStopKeybinding();
+    }
+
+    _onControl(action) {
+        this._reader.send({cmd: action});
+        if (action === 'stop')
+            this._hideReading();
+    }
+
+    _onReaderEvent(event) {
+        if (!this._overlay)
+            return;
+
+        switch (event.event) {
+        case 'started':
+            this._overlay.setProgress(event.index, event.total);
+            break;
+        case 'finished':
+            this._hideReading();
+            break;
+        case 'error':
+            this._overlay.showNotice(event.message ?? 'Something went wrong.');
+            break;
+        }
     }
 
     _hideReading() {
         this._overlay.hide();
+        this._reader.send({cmd: 'stop'});
         this._removeStopKeybinding();
     }
 

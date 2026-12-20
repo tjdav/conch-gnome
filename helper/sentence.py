@@ -1,6 +1,7 @@
-"""Split text into speakable chunks."""
+"""Split text into speakable chunks, keeping offsets into the original text."""
 
 import re
+from dataclasses import dataclass
 
 # Sentence ends followed by whitespace.
 _SENTENCE_END = re.compile(r"(?<=[.!?\u2026])\s+")
@@ -15,31 +16,46 @@ _ABBREVIATIONS = {
 MAX_CHUNK = 280
 
 
-def split_sentences(text):
-    """Return a list of chunks, each short enough to synthesize in one go."""
-    text = " ".join(text.split())
-    if not text:
-        return []
+@dataclass(frozen=True)
+class Sentence:
+    """A speakable chunk and the span it came from in the original text.
 
+    text is whitespace-normalized; [start, end) indexes the original text.
+    """
+
+    text: str
+    start: int
+    end: int
+
+
+def split_sentences(text):
+    """Return Sentence chunks for text."""
     sentences = []
     start = 0
+
     for match in _SENTENCE_END.finditer(text):
-        candidate = text[start:match.start()].strip()
-        if not candidate:
+        raw = text[start:match.start()]
+        stripped = raw.strip()
+        if not stripped:
+            start = match.end()
             continue
-        if _ends_with_abbreviation(candidate):
+        if _ends_with_abbreviation(stripped):
             continue
-        sentences.append(candidate)
+        offset = start + (len(raw) - len(raw.lstrip()))
+        sentences.append(_make_sentence(stripped, offset))
         start = match.end()
 
-    tail = text[start:].strip()
-    if tail:
-        sentences.append(tail)
+    tail = text[start:]
+    stripped = tail.strip()
+    if stripped:
+        offset = start + (len(tail) - len(tail.lstrip()))
+        sentences.append(_make_sentence(stripped, offset))
 
-    chunks = []
-    for sentence in sentences:
-        chunks.extend(_split_long(sentence))
-    return chunks
+    return [chunk for sentence in sentences for chunk in _split_long(sentence)]
+
+
+def _make_sentence(stripped, offset):
+    return Sentence(" ".join(stripped.split()), offset, offset + len(stripped))
 
 
 def _ends_with_abbreviation(candidate):
@@ -51,17 +67,30 @@ def _ends_with_abbreviation(candidate):
 
 
 def _split_long(sentence):
-    if len(sentence) <= MAX_CHUNK:
+    if len(sentence.text) <= MAX_CHUNK:
         return [sentence]
 
-    chunks = []
+    pieces = []
     current = ""
-    for word in sentence.split():
+    for word in sentence.text.split():
         if current and len(current) + 1 + len(word) > MAX_CHUNK:
-            chunks.append(current)
+            pieces.append(current)
             current = word
         else:
             current = f"{current} {word}".strip()
     if current:
-        chunks.append(current)
+        pieces.append(current)
+
+    # Map each piece proportionally onto the original span. The normalized
+    # text no longer matches the original one-to-one, so this is approximate
+    # for long chunks - good enough for a highlight.
+    total = sum(len(piece) for piece in pieces) or 1
+    span = sentence.end - sentence.start
+    chunks = []
+    offset = 0
+    for piece in pieces:
+        start = sentence.start + round(offset / total * span)
+        offset += len(piece)
+        end = sentence.start + round(offset / total * span)
+        chunks.append(Sentence(piece, start, end))
     return chunks

@@ -46,6 +46,7 @@ export default class ConchPreferences extends ExtensionPreferences {
         window.add(page);
 
         this._buildShortcutGroup(page, settings);
+        this._buildAppearanceGroup(page, settings);
         this._kokoroGroup = this._buildKokoroGroup(page, settings);
         this._breezeGroup = this._buildBreezeGroup(page, settings, window);
 
@@ -77,6 +78,54 @@ export default class ConchPreferences extends ExtensionPreferences {
         group.add(this._hint(
             'Accelerator format, e.g. <Super>r or <Super><Alt>r. ' +
             'Changes apply to new keybindings after the extension reloads.'));
+    }
+
+    _buildAppearanceGroup(page, settings) {
+        const group = new Adw.PreferencesGroup({title: 'Overlay appearance'});
+        page.add(group);
+
+        const fontSizeAdjustment = new Gtk.Adjustment({
+            lower: 10,
+            upper: 40,
+            step_increment: 1,
+        });
+        const fontSizeRow = new Adw.SpinRow({
+            title: 'Font size',
+            digits: 0,
+            adjustment: fontSizeAdjustment,
+        });
+        settings.bind('font-size', fontSizeAdjustment, 'value',
+            Gio.SettingsBindFlags.DEFAULT);
+        group.add(fontSizeRow);
+
+        const opacityAdjustment = new Gtk.Adjustment({
+            lower: 0.3,
+            upper: 1.0,
+            step_increment: 0.05,
+        });
+        const opacityRow = new Adw.SpinRow({
+            title: 'Opacity',
+            digits: 2,
+            adjustment: opacityAdjustment,
+        });
+        settings.bind('opacity', opacityAdjustment, 'value',
+            Gio.SettingsBindFlags.DEFAULT);
+        group.add(opacityRow);
+
+        const fonts = ['system', 'opendyslexic'];
+        const fontRow = new Adw.ComboRow({
+            title: 'Font',
+            model: Gtk.StringList.new(['System', 'OpenDyslexic']),
+        });
+        fontRow.selected = Math.max(0,
+            fonts.indexOf(settings.get_string('font')));
+        fontRow.connect('notify::selected', () => {
+            settings.set_string('font', fonts[fontRow.selected]);
+        });
+        group.add(fontRow);
+
+        group.add(this._hint(
+            'OpenDyslexic is only used if the font is installed on the system.'));
     }
 
     _buildKokoroGroup(page, settings) {

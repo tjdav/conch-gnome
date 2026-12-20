@@ -20,8 +20,10 @@ class Player:
         if self._player is None:
             raise RuntimeError("GStreamer playbin is not available")
         if silent:
-            self._player.set_property(
-                "audio-sink", Gst.ElementFactory.make("fakesink", None))
+            sink = Gst.ElementFactory.make("fakesink", None)
+            # Keep real-time pacing so control commands can be tested.
+            sink.set_property("sync", True)
+            self._player.set_property("audio-sink", sink)
         self._bus = self._player.get_bus()
         self._lock = threading.Lock()
         self._paused = False

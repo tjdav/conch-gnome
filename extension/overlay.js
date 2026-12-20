@@ -51,6 +51,8 @@ export const ConchOverlay = GObject.registerClass({
         this._closeButton = new St.Button({
             style_class: 'conch-button',
             can_focus: false,
+            reactive: true,
+            track_hover: true,
             child: new St.Icon({
                 icon_name: 'window-close-symbolic',
                 icon_size: 16,
@@ -72,6 +74,7 @@ export const ConchOverlay = GObject.registerClass({
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
             x_expand: true,
+            reactive: true,
         });
         // In St 18 (GNOME 50) ScrollView only accepts StScrollable children,
         // and St.Label is not one - St.BoxLayout is.

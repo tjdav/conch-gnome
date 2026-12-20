@@ -24,7 +24,7 @@ disable:
 	gnome-extensions disable $(UUID)
 
 nested-shell:
-	dbus-run-session -- gnome-shell --nested --wayland
+	dbus-run-session -- gnome-shell --devkit
 
 helper-venv:
 	python3 -m venv --system-site-packages helper/.venv

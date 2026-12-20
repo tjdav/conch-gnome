@@ -69,7 +69,7 @@ helper/               conchd: local text-to-speech and playback
 
 ## Development
 
-- `make nested-shell` - nested shell for iterating (GNOME 50: use `gnome-shell --devkit`)
+- `make nested-shell` - a GNOME Shell in a window (`--devkit`) for iterating without logging out
 - `helper/.venv/bin/python -m unittest discover -s helper/tests -v` - helper tests
 - `{ echo '{"cmd":"speak","text":"Hello."}'; sleep 3; } | helper/conchd --stub --silent` -
   exercise the protocol without playing sound

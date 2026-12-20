@@ -69,8 +69,10 @@ export default class ConchExtension extends Extension {
         this._reader.send({
             cmd: 'speak',
             text,
+            engine: this._settings.get_string('engine'),
             voice: this._settings.get_string('voice'),
             speed: this._settings.get_double('speed'),
+            breeze_url: this._settings.get_string('breeze-url'),
         });
         this._addStopKeybinding();
     }

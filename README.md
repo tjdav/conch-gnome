@@ -12,10 +12,22 @@ Everything runs on your machine. No cloud services.
 ## Status
 
 **M1 (voice):** the extension reads the selection (PRIMARY -> CLIPBOARD) and
-the `conchd` helper speaks it sentence by sentence with Kokoro ONNX, played
-through GStreamer. Overlay controls: pause/resume, stop, next.
+the `conchd` helper speaks it sentence by sentence, played through GStreamer.
+Kokoro runs locally on the CPU; Breeze TTS 2 is an optional engine behind the
+same interface. Overlay controls: pause/resume, stop, next.
 
 Next: **M2** - karaoke highlight, appearance settings, audio cache.
+
+## Voice engines
+
+- **Kokoro** (default): local ONNX voice on the CPU, ~120 MB of model files,
+  no server. Voices and speed are configurable.
+- **Breeze TTS 2** (optional): higher quality, needs a CUDA GPU and a running
+  local Breeze inference server. Conch talks to it over its streaming API
+  (`POST /v1/audio/speech`, raw s16le PCM). Start the server per the
+  [breeze-tts](https://github.com/breezeblue-ai/breeze-tts) instructions, then
+  pick "Breeze TTS 2" in Conch's preferences. Note: Breeze's weights are
+  research/non-commercial only, and its API has no speed control.
 
 ## Requirements
 

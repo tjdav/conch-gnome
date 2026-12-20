@@ -84,31 +84,55 @@ class StubProvider:
         pass
 
 
-def create_provider(args):
-    if args.stub:
-        return StubProvider()
-    if not MODEL_FILE.exists() or not VOICES_FILE.exists():
-        return None
-    from tts.kokoro import KokoroProvider
-    return KokoroProvider(MODEL_FILE, VOICES_FILE)
+class Providers:
+    """Creates and caches TTS providers per engine."""
+
+    def __init__(self, args):
+        self._args = args
+        self._kokoro = None
+
+    def get(self, command):
+        engine = command.get("engine") or "kokoro"
+
+        if engine == "breeze":
+            from tts.breeze import BreezeProvider, DEFAULT_URL
+            return BreezeProvider(command.get("breeze_url") or DEFAULT_URL)
+
+        if engine == "kokoro":
+            if self._kokoro is None:
+                if self._args.stub:
+                    self._kokoro = StubProvider()
+                elif not MODEL_FILE.exists() or not VOICES_FILE.exists():
+                    raise RuntimeError(MISSING_MODEL_MESSAGE)
+                else:
+                    from tts.kokoro import KokoroProvider
+                    self._kokoro = KokoroProvider(MODEL_FILE, VOICES_FILE)
+            return self._kokoro
+
+        raise ValueError(f"Unknown voice engine: {engine}")
+
+    def close(self):
+        if self._kokoro is not None:
+            self._kokoro.close()
+            self._kokoro = None
 
 
 class Reader:
     """Turns text into a queue of spoken sentences."""
 
-    def __init__(self, provider, silent=False):
-        self._provider = provider
+    def __init__(self, silent=False):
         self._player = Player(silent=silent)
         self._lock = threading.Lock()
         self._generation = 0
         self._sentences = []
         self._index = 0
+        self._provider = None
         self._voice = None
         self._speed = None
         self._thread = None
         self._wav_dir = Path(tempfile.mkdtemp(prefix="conch-"))
 
-    def speak(self, text, voice=None, speed=None):
+    def speak(self, text, provider, voice=None, speed=None):
         sentences = split_sentences(text)
         if not sentences:
             emit({"event": "finished"})
@@ -125,6 +149,7 @@ class Reader:
             generation = self._generation
             self._sentences = sentences
             self._index = 0
+            self._provider = provider
             self._voice = voice
             self._speed = speed
 
@@ -162,6 +187,7 @@ class Reader:
                 sentence = self._sentences[index]
                 self._index += 1
                 total = len(self._sentences)
+                provider = self._provider
                 voice = self._voice
                 speed = self._speed
 
@@ -169,8 +195,7 @@ class Reader:
                   "text": sentence})
 
             try:
-                clip = self._provider.synthesize(sentence, voice=voice,
-                                                 speed=speed)
+                clip = provider.synthesize(sentence, voice=voice, speed=speed)
             except Exception as error:
                 emit({"event": "error", "message": str(error)})
                 return
@@ -220,8 +245,8 @@ def main():
         download_models()
         return 0
 
-    provider = create_provider(args)
-    reader = Reader(provider, silent=args.silent)
+    reader = Reader(silent=args.silent)
+    providers = Providers(args)
 
     for line in sys.stdin:
         line = line.strip()
@@ -235,10 +260,12 @@ def main():
 
         name = command.get("cmd")
         if name == "speak":
-            if provider is None:
-                emit({"event": "error", "message": MISSING_MODEL_MESSAGE})
+            try:
+                provider = providers.get(command)
+            except Exception as error:
+                emit({"event": "error", "message": str(error)})
                 continue
-            reader.speak(command.get("text", ""),
+            reader.speak(command.get("text", ""), provider,
                          voice=command.get("voice"),
                          speed=command.get("speed"))
         elif name == "pause":
@@ -255,8 +282,7 @@ def main():
             emit({"event": "error", "message": f"Unknown command: {name}"})
 
     reader.quit()
-    if provider is not None:
-        provider.close()
+    providers.close()
     return 0
 
 

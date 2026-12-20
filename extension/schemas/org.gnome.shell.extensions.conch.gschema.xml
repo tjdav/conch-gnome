@@ -52,5 +52,14 @@
       <range min="0.5" max="2.0"/>
       <summary>Speech speed</summary>
     </key>
+    <key name="engine" type="s">
+      <default>'kokoro'</default>
+      <summary>Voice engine</summary>
+      <description>Either "kokoro" (local, CPU) or "breeze" (local Breeze TTS 2 server).</description>
+    </key>
+    <key name="breeze-url" type="s">
+      <default>'http://127.0.0.1:7860'</default>
+      <summary>Breeze TTS server URL</summary>
+    </key>
   </schema>
 </schemalist>

@@ -16,6 +16,12 @@
     color: rgba(255, 255, 255, 0.55);
 }
 
+.conch-progress {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.55);
+    margin: 0 8px;
+}
+
 .conch-text {
     font-size: 18px;
     color: #f6f5f4;

@@ -19,6 +19,7 @@ const NOTICE_TIMEOUT_SECONDS = 3;
 export const ConchOverlay = GObject.registerClass({
     Signals: {
         'closed': {},
+        'control': {param_types: [GObject.TYPE_STRING]},
     },
 }, class ConchOverlay extends St.BoxLayout {
     _init(settings) {
@@ -47,6 +48,26 @@ export const ConchOverlay = GObject.registerClass({
             x_expand: true,
         });
         this._header.add_child(this._title);
+
+        this._progressLabel = new St.Label({
+            style_class: 'conch-progress',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._header.add_child(this._progressLabel);
+
+        this._paused = false;
+        let button;
+        [button, this._pauseIcon] = this._makeButton(
+            'media-playback-pause-symbolic', () => this._togglePause());
+        this._header.add_child(button);
+
+        [button] = this._makeButton(
+            'media-playback-stop-symbolic', () => this.emit('control', 'stop'));
+        this._header.add_child(button);
+
+        [button] = this._makeButton(
+            'media-skip-forward-symbolic', () => this.emit('control', 'next'));
+        this._header.add_child(button);
 
         this._closeButton = new St.Button({
             style_class: 'conch-button',
@@ -131,6 +152,38 @@ export const ConchOverlay = GObject.registerClass({
         this._setContent(text);
         this._place();
         this.show();
+    }
+
+    showReading(text) {
+        this._paused = false;
+        this._pauseIcon.icon_name = 'media-playback-pause-symbolic';
+        this._progressLabel.set_text('');
+        this.showText(text);
+    }
+
+    setProgress(index, total) {
+        this._progressLabel.set_text(`${index + 1} / ${total}`);
+    }
+
+    _makeButton(iconName, callback) {
+        const icon = new St.Icon({icon_name: iconName, icon_size: 16});
+        const button = new St.Button({
+            style_class: 'conch-button',
+            can_focus: false,
+            reactive: true,
+            track_hover: true,
+            child: icon,
+        });
+        button.connect('clicked', callback);
+        return [button, icon];
+    }
+
+    _togglePause() {
+        this._paused = !this._paused;
+        this._pauseIcon.icon_name = this._paused
+            ? 'media-playback-start-symbolic'
+            : 'media-playback-pause-symbolic';
+        this.emit('control', this._paused ? 'pause' : 'resume');
     }
 
     showNotice(message) {

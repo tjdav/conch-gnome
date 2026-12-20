@@ -13,13 +13,13 @@ export function readSelection() {
     return new Promise(resolve => {
         const clipboard = St.Clipboard.get_default();
 
-        clipboard.get_content(St.ClipboardType.PRIMARY, (_clipboard, text) => {
+        clipboard.get_text(St.ClipboardType.PRIMARY, (_clipboard, text) => {
             if (text && text.trim()) {
                 resolve(text);
                 return;
             }
 
-            clipboard.get_content(St.ClipboardType.CLIPBOARD, (_clipboard2, fallback) => {
+            clipboard.get_text(St.ClipboardType.CLIPBOARD, (_clipboard2, fallback) => {
                 resolve(fallback ?? '');
             });
         });

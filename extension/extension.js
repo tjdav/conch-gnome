@@ -11,6 +11,7 @@ const STOP_KEY = 'stop-read';
 
 export default class ConchExtension extends Extension {
     enable() {
+        console.log('Conch: enabled (M0.2)');
         this._settings = this.getSettings();
         this._stopBound = false;
 
@@ -38,7 +39,15 @@ export default class ConchExtension extends Extension {
             return;
         }
 
-        const text = await readSelection();
+        let text;
+        try {
+            text = await readSelection();
+        } catch (e) {
+            console.error('Conch: could not read the selection', e);
+            if (this._overlay)
+                this._overlay.showNotice('Could not read the selection.');
+            return;
+        }
         if (!this._overlay)
             return; // disabled while we were waiting on the clipboard
 

@@ -160,6 +160,13 @@ class Reader:
             target=self._run, args=(generation,), daemon=True)
         self._thread.start()
 
+        emit({
+            "event": "sentences",
+            "items": [{"index": i, "start": sentence.start,
+                       "end": sentence.end}
+                      for i, sentence in enumerate(sentences)],
+        })
+
     def pause(self):
         self._player.pause()
 
@@ -167,6 +174,22 @@ class Reader:
         self._player.resume()
 
     def next(self):
+        self._player.request_skip()
+
+    def repeat(self):
+        with self._lock:
+            if self._index == 0:
+                return
+            self._index -= 1
+        self._player.resume()
+        self._player.request_skip()
+
+    def jump(self, index):
+        with self._lock:
+            if not self._sentences:
+                return
+            self._index = max(0, min(index, len(self._sentences) - 1))
+        self._player.resume()
         self._player.request_skip()
 
     def stop(self):
@@ -309,6 +332,10 @@ def main():
             reader.resume()
         elif name == "next":
             reader.next()
+        elif name == "repeat":
+            reader.repeat()
+        elif name == "jump":
+            reader.jump(int(command.get("index", 0)))
         elif name == "stop":
             reader.stop()
         elif name == "quit":

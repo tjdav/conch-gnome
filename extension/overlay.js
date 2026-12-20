@@ -25,6 +25,7 @@ export const ConchOverlay = GObject.registerClass({
     Signals: {
         'closed': {},
         'control': {param_types: [GObject.TYPE_STRING]},
+        'jump': {param_types: [GObject.TYPE_INT]},
     },
 }, class ConchOverlay extends St.BoxLayout {
     _init(settings) {
@@ -41,6 +42,7 @@ export const ConchOverlay = GObject.registerClass({
 
         // Reading / karaoke state.
         this._fullText = '';
+        this._sentenceSpans = [];
         this._sentenceSpan = null;
         this._wordSpan = null;
         this._karaokeId = 0;
@@ -86,6 +88,10 @@ export const ConchOverlay = GObject.registerClass({
             'media-skip-forward-symbolic', () => this.emit('control', 'next'));
         this._header.add_child(button);
 
+        [button] = this._makeButton(
+            'view-refresh-symbolic', () => this.emit('control', 'repeat'));
+        this._header.add_child(button);
+
         this._closeButton = new St.Button({
             style_class: 'conch-button',
             can_focus: false,
@@ -106,6 +112,28 @@ export const ConchOverlay = GObject.registerClass({
         this._label.clutter_text.line_wrap = true;
         this._label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         this._label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+
+        // Click a sentence to jump there.
+        this._label.reactive = true;
+        this._label.connect('button-release-event', (_actor, event) => {
+            if (event.get_button() !== Clutter.BUTTON_PRIMARY ||
+                !this._sentenceSpans.length)
+                return Clutter.EVENT_PROPAGATE;
+
+            const [stageX, stageY] = event.get_coords();
+            const [ok, x, y] = this._label.transform_stage_point(stageX, stageY);
+            if (!ok)
+                return Clutter.EVENT_PROPAGATE;
+
+            const position = this._label.clutter_text.coords_to_position(x, y);
+            const sentence = this._sentenceAt(position);
+            if (sentence === null)
+                return Clutter.EVENT_PROPAGATE;
+
+            this._resetPause();
+            this.emit('jump', sentence);
+            return Clutter.EVENT_STOP;
+        });
 
         this._scroll = new St.ScrollView({
             style_class: 'conch-scroll',
@@ -218,6 +246,11 @@ export const ConchOverlay = GObject.registerClass({
         this._progressLabel.set_text(`${index + 1} / ${total}`);
     }
 
+    /** The sentences of the current text, with spans into it. */
+    setSentences(items) {
+        this._sentenceSpans = items ?? [];
+    }
+
     /**
      * A sentence started playing: highlight it and karaoke through its
      * words, estimated from the audio duration.
@@ -273,6 +306,22 @@ export const ConchOverlay = GObject.registerClass({
             ? 'media-playback-start-symbolic'
             : 'media-playback-pause-symbolic';
         this.emit('control', this._paused ? 'pause' : 'resume');
+    }
+
+    _resetPause() {
+        this._paused = false;
+        this._pauseIcon.icon_name = 'media-playback-pause-symbolic';
+        this._karaokePauseStart = 0;
+    }
+
+    _sentenceAt(position) {
+        for (const item of this._sentenceSpans) {
+            if (position <= item.end)
+                return item.index;
+        }
+        return this._sentenceSpans.length
+            ? this._sentenceSpans[this._sentenceSpans.length - 1].index
+            : null;
     }
 
     _elapsed() {

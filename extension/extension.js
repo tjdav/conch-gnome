@@ -19,6 +19,8 @@ export default class ConchExtension extends Extension {
         this._overlay.connect('closed', () => this._hideReading());
         this._overlay.connect('control',
             (_overlay, action) => this._onControl(action));
+        this._overlay.connect('jump',
+            (_overlay, index) => this._reader.send({cmd: 'jump', index}));
 
         this._reader = new ConchReader(this._settings);
         this._reader.listen(event => this._onReaderEvent(event));
@@ -112,6 +114,9 @@ export default class ConchExtension extends Extension {
             this._overlay.setProgress(event.index, event.total);
             this._overlay.setSpeaking(event.text, event.start, event.end,
                 event.duration_ms);
+            break;
+        case 'sentences':
+            this._overlay.setSentences(event.items);
             break;
         case 'finished':
             this._hideReading();

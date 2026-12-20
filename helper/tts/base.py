@@ -18,8 +18,11 @@ class TtsProvider(ABC):
     """A local text-to-speech engine."""
 
     @abstractmethod
-    def synthesize(self, text, voice=None, speed=None):
-        """Render text into an AudioClip."""
+    def synthesize(self, text, params):
+        """Render text into an AudioClip.
+
+        params is a plain dict of engine-specific settings.
+        """
 
     def close(self):
         """Release resources held by the provider."""

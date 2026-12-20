@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from cache import AudioCache, cache_key_prefix, make_key
 from player import Player
 from sentence import split_sentences
 
@@ -129,10 +130,12 @@ class Reader:
         self._index = 0
         self._provider = None
         self._params = {}
+        self._cache = AudioCache()
+        self._cache_prefix = ""
         self._thread = None
         self._wav_dir = Path(tempfile.mkdtemp(prefix="conch-"))
 
-    def speak(self, text, provider, params=None):
+    def speak(self, text, provider, params=None, engine="kokoro"):
         sentences = split_sentences(text)
         if not sentences:
             emit({"event": "finished"})
@@ -151,6 +154,7 @@ class Reader:
             self._index = 0
             self._provider = provider
             self._params = params or {}
+            self._cache_prefix = cache_key_prefix(engine, params)
 
         self._thread = threading.Thread(
             target=self._run, args=(generation,), daemon=True)
@@ -188,12 +192,25 @@ class Reader:
                 total = len(self._sentences)
                 provider = self._provider
                 params = self._params
+                cache_prefix = self._cache_prefix
 
             emit({"event": "started", "index": index, "total": total,
-                  "text": sentence})
+                  "text": sentence.text})
+
+            key = make_key(prefix=cache_prefix, text=sentence.text)
+            cached = self._cache.get(key)
+            if cached is not None:
+                try:
+                    result = self._speak_cached(cached, sentence, index, total)
+                except Exception as error:
+                    emit({"event": "error", "message": str(error)})
+                    return
+                if result == "stopped":
+                    return
+                continue
 
             try:
-                clip = provider.synthesize(sentence, params)
+                clip = provider.synthesize(sentence.text, params)
             except Exception as error:
                 emit({"event": "error", "message": str(error)})
                 return
@@ -204,7 +221,13 @@ class Reader:
 
             path = self._write_wav(generation, index, clip)
             try:
-                result = self._player.play(str(path))
+                self._cache.put(key, path)
+            except OSError:
+                pass
+
+            try:
+                duration_ms = int(len(clip.samples) / clip.sample_rate * 1000)
+                result = self._speak(path, sentence, index, total, duration_ms)
             except Exception as error:
                 emit({"event": "error", "message": str(error)})
                 return
@@ -217,6 +240,15 @@ class Reader:
             if result == "stopped":
                 return
 
+    def _speak_cached(self, path, sentence, index, total):
+        return self._speak(path, sentence, index, total, _wav_duration_ms(path))
+
+    def _speak(self, path, sentence, index, total, duration_ms):
+        emit({"event": "speaking", "index": index, "total": total,
+              "start": sentence.start, "end": sentence.end,
+              "duration_ms": duration_ms, "text": sentence.text})
+        return self._player.play(str(path))
+
     def _write_wav(self, generation, index, clip):
         path = self._wav_dir / f"{generation}-{index}.wav"
         samples = np.clip(np.asarray(clip.samples, dtype=np.float32), -1.0, 1.0)
@@ -227,6 +259,11 @@ class Reader:
             wav.setframerate(clip.sample_rate)
             wav.writeframes(pcm.tobytes())
         return path
+
+
+def _wav_duration_ms(path):
+    with wave.open(str(path), "rb") as wav:
+        return int(wav.getnframes() / wav.getframerate() * 1000)
 
 
 def main():
@@ -264,7 +301,8 @@ def main():
                 emit({"event": "error", "message": str(error)})
                 continue
             reader.speak(command.get("text", ""), provider,
-                         params=command.get("params"))
+                         params=command.get("params"),
+                         engine=command.get("engine") or "kokoro")
         elif name == "pause":
             reader.pause()
         elif name == "resume":

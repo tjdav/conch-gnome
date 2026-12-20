@@ -38,6 +38,11 @@
       <range min="0.3" max="1.0"/>
       <summary>Overlay opacity</summary>
     </key>
+    <key name="font" type="s">
+      <default>'system'</default>
+      <summary>Overlay font</summary>
+      <description>"system" or "opendyslexic".</description>
+    </key>
     <key name="helper-path" type="s">
       <default>''</default>
       <summary>Path to the conchd helper</summary>

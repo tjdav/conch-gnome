@@ -108,6 +108,11 @@ export default class ConchExtension extends Extension {
         case 'started':
             this._overlay.setProgress(event.index, event.total);
             break;
+        case 'speaking':
+            this._overlay.setProgress(event.index, event.total);
+            this._overlay.setSpeaking(event.text, event.start, event.end,
+                event.duration_ms);
+            break;
         case 'finished':
             this._hideReading();
             break;

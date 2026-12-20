@@ -9,9 +9,14 @@ const MARGIN = 24;
 const MAX_WIDTH = 560;
 const MAX_HEIGHT_RATIO = 0.4;
 const NOTICE_TIMEOUT_SECONDS = 3;
+const KARAOKE_INTERVAL_MS = 50;
+
+const SENTENCE_COLOR = '#ffd76e';
+const WORD_BACKGROUND = '#4a6fa5';
 
 /**
- * Floating picture-in-picture panel that shows the text being read.
+ * Floating picture-in-picture panel that shows the text being read,
+ * highlighting the current sentence and word.
  *
  * It lives in the shell's chrome layer, so it floats above every window on
  * every workspace, and it can be dragged anywhere.
@@ -33,6 +38,18 @@ export const ConchOverlay = GObject.registerClass({
         this._settings = settings;
         this._width = MAX_WIDTH;
         this._noticeTimeout = 0;
+
+        // Reading / karaoke state.
+        this._fullText = '';
+        this._sentenceSpan = null;
+        this._wordSpan = null;
+        this._karaokeId = 0;
+        this._karaokeWords = [];
+        this._karaokeStart = 0;
+        this._karaokeDuration = 0;
+        this._karaokeWord = -1;
+        this._karaokePausedTotal = 0;
+        this._karaokePauseStart = 0;
 
         this._header = new St.BoxLayout({
             style_class: 'conch-header',
@@ -145,11 +162,22 @@ export const ConchOverlay = GObject.registerClass({
             affectsStruts: false,
             trackFullscreen: false,
         });
+
+        this._settings.connectObject(
+            'changed::font-size', () => this._applyAppearance(),
+            'changed::opacity', () => this._applyAppearance(),
+            'changed::font', () => this._applyAppearance(),
+            this);
+        this._applyAppearance();
     }
 
     showText(text) {
         this._cancelNoticeTimeout();
-        this._setContent(text);
+        this._cancelKaraoke();
+        this._fullText = '';
+        this._setWidthForMonitor();
+        this._label.set_text(text);
+        this._resizeContent();
         this._place();
         this.show();
     }
@@ -158,11 +186,64 @@ export const ConchOverlay = GObject.registerClass({
         this._paused = false;
         this._pauseIcon.icon_name = 'media-playback-pause-symbolic';
         this._progressLabel.set_text('');
-        this.showText(text);
+        this._cancelNoticeTimeout();
+        this._cancelKaraoke();
+        this._fullText = text;
+        this._setWidthForMonitor();
+        this._renderReading();
+        this._resizeContent();
+        this._place();
+        this.show();
+    }
+
+    showNotice(message) {
+        this._cancelNoticeTimeout();
+        this._cancelKaraoke();
+        this._fullText = '';
+        this._setWidthForMonitor();
+        this._label.set_text(message);
+        this._resizeContent();
+        this._place();
+        this.show();
+
+        this._noticeTimeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT,
+            NOTICE_TIMEOUT_SECONDS, () => {
+                this._noticeTimeout = 0;
+                this.emit('closed');
+                return GLib.SOURCE_REMOVE;
+            });
     }
 
     setProgress(index, total) {
         this._progressLabel.set_text(`${index + 1} / ${total}`);
+    }
+
+    /**
+     * A sentence started playing: highlight it and karaoke through its
+     * words, estimated from the audio duration.
+     */
+    setSpeaking(text, start, end, durationMs) {
+        this._sentenceSpan = {start, end};
+        this._wordSpan = null;
+        this._karaokeWord = -1;
+        this._karaokeWords = this._wordSchedule(text, durationMs);
+        this._karaokeDuration = durationMs;
+        this._karaokeStart = GLib.get_monotonic_time() / 1000;
+        this._karaokePausedTotal = 0;
+        this._karaokePauseStart = 0;
+
+        this._cancelKaraokeTimeout();
+        this._karaokeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+            KARAOKE_INTERVAL_MS, () => this._tickKaraoke());
+
+        this._renderReading();
+        this._scrollToSentence();
+    }
+
+    hide() {
+        this._cancelNoticeTimeout();
+        this._cancelKaraoke();
+        super.hide();
     }
 
     _makeButton(iconName, callback) {
@@ -180,37 +261,168 @@ export const ConchOverlay = GObject.registerClass({
 
     _togglePause() {
         this._paused = !this._paused;
+        const now = GLib.get_monotonic_time() / 1000;
+        if (this._paused) {
+            this._karaokePauseStart = now;
+        } else if (this._karaokePauseStart) {
+            this._karaokePausedTotal += now - this._karaokePauseStart;
+            this._karaokePauseStart = 0;
+        }
+
         this._pauseIcon.icon_name = this._paused
             ? 'media-playback-start-symbolic'
             : 'media-playback-pause-symbolic';
         this.emit('control', this._paused ? 'pause' : 'resume');
     }
 
-    showNotice(message) {
-        this._cancelNoticeTimeout();
-        this._setContent(message);
-        this._place();
-        this.show();
+    _elapsed() {
+        const now = GLib.get_monotonic_time() / 1000;
+        let paused = this._karaokePausedTotal;
+        if (this._karaokePauseStart)
+            paused += now - this._karaokePauseStart;
+        return now - this._karaokeStart - paused;
+    }
 
-        this._noticeTimeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT,
-            NOTICE_TIMEOUT_SECONDS, () => {
-                this._noticeTimeout = 0;
-                this.emit('closed');
-                return GLib.SOURCE_REMOVE;
+    _tickKaraoke() {
+        const elapsed = this._elapsed();
+        if (elapsed >= this._karaokeDuration) {
+            this._karaokeId = 0;
+            return GLib.SOURCE_REMOVE;
+        }
+
+        const index = this._karaokeWords.findIndex(
+            word => elapsed >= word.start && elapsed < word.end);
+        if (index !== this._karaokeWord) {
+            this._karaokeWord = index;
+            const word = this._karaokeWords[index];
+            this._wordSpan = word
+                ? {
+                    start: this._sentenceSpan.start + word.charStart,
+                    end: this._sentenceSpan.start + word.charEnd,
+                }
+                : null;
+            this._renderReading();
+        }
+        return GLib.SOURCE_CONTINUE;
+    }
+
+    _wordSchedule(text, durationMs) {
+        const words = [];
+        const regex = /\S+/g;
+        let match;
+        while ((match = regex.exec(text)) !== null) {
+            words.push({
+                charStart: match.index,
+                charEnd: match.index + match[0].length,
+                weight: this._wordWeight(match[0]),
             });
+        }
+
+        const total = words.reduce((sum, word) => sum + word.weight, 0) || 1;
+        let time = 0;
+        return words.map(word => {
+            const start = time;
+            time += durationMs * word.weight / total;
+            return {charStart: word.charStart, charEnd: word.charEnd, start, end: time};
+        });
     }
 
-    hide() {
-        this._cancelNoticeTimeout();
-        super.hide();
+    _wordWeight(word) {
+        let weight = Math.max(1, word.length) + 1;
+        if (/[,;:]$/.test(word))
+            weight += 2;
+        if (/[.!?]$/.test(word))
+            weight += 3;
+        return weight;
     }
 
-    _setContent(text) {
+    _renderReading() {
+        if (!this._fullText) {
+            this._label.set_text('');
+            return;
+        }
+
+        // Open/close tags are applied in a fixed order so nesting stays
+        // valid even when spans share a boundary: sentence opens before the
+        // word, and the word closes before the sentence.
+        const ops = [];
+        if (this._sentenceSpan) {
+            ops.push({
+                pos: this._sentenceSpan.start,
+                order: 1,
+                tag: `<span foreground="${SENTENCE_COLOR}">`,
+            });
+            ops.push({pos: this._sentenceSpan.end, order: 4, tag: '</span>'});
+        }
+        if (this._wordSpan) {
+            ops.push({
+                pos: this._wordSpan.start,
+                order: 2,
+                tag: `<span background="${WORD_BACKGROUND}" foreground="#ffffff">`,
+            });
+            ops.push({pos: this._wordSpan.end, order: 3, tag: '</span>'});
+        }
+        ops.sort((a, b) => a.pos - b.pos || a.order - b.order);
+
+        let markup = '';
+        let cursor = 0;
+        for (const op of ops) {
+            const pos = Math.min(Math.max(op.pos, cursor), this._fullText.length);
+            markup += GLib.markup_escape_text(this._fullText.slice(cursor, pos), -1);
+            markup += op.tag;
+            cursor = pos;
+        }
+        markup += GLib.markup_escape_text(this._fullText.slice(cursor), -1);
+        this._label.set_markup(markup);
+    }
+
+    _scrollToSentence() {
+        if (!this._sentenceSpan)
+            return;
+
+        const adjustment = this._scroll.vadjustment;
+        const ratio = this._sentenceSpan.start /
+            Math.max(1, this._fullText.length);
+        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            const range = Math.max(0, adjustment.upper - adjustment.page_size);
+            adjustment.value = ratio * range;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _applyAppearance() {
+        const size = this._settings.get_int('font-size');
+        const font = this._settings.get_string('font');
+        let style = `font-size: ${size}px;`;
+        if (font === 'opendyslexic')
+            style += ' font-family: "OpenDyslexic", sans-serif;';
+        this._label.set_style(style);
+        this.opacity = Math.round(255 * this._settings.get_double('opacity'));
+    }
+
+    _cancelKaraokeTimeout() {
+        if (this._karaokeId) {
+            GLib.source_remove(this._karaokeId);
+            this._karaokeId = 0;
+        }
+    }
+
+    _cancelKaraoke() {
+        this._cancelKaraokeTimeout();
+        this._karaokeWords = [];
+        this._karaokeWord = -1;
+        this._sentenceSpan = null;
+        this._wordSpan = null;
+    }
+
+    _setWidthForMonitor() {
         const monitor = this._currentMonitor();
         this._width = Math.min(MAX_WIDTH, monitor.width - 2 * MARGIN);
         this.set_width(this._width);
+    }
 
-        this._label.set_text(text);
+    _resizeContent() {
+        const monitor = this._currentMonitor();
 
         // Size the scrolling area to the content, capped so the overlay
         // never covers more than a slice of the screen.
@@ -280,6 +492,8 @@ export const ConchOverlay = GObject.registerClass({
 
     destroy() {
         this._cancelNoticeTimeout();
+        this._cancelKaraoke();
+        this._settings.disconnectObject(this);
         Main.layoutManager.removeChrome(this);
         super.destroy();
     }

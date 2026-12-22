@@ -13,6 +13,8 @@ const KARAOKE_INTERVAL_MS = 50;
 
 const SENTENCE_COLOR = '#ffd76e';
 const WORD_BACKGROUND = '#4a6fa5';
+const WORD_FOREGROUND = '#ffffff';
+const DEFAULT_TEXT_COLOR = '#f6f5f4';
 
 /**
  * Floating picture-in-picture panel that shows the text being read,
@@ -39,6 +41,7 @@ export const ConchOverlay = GObject.registerClass({
         this._settings = settings;
         this._width = MAX_WIDTH;
         this._noticeTimeout = 0;
+        this._baseColor = DEFAULT_TEXT_COLOR;
 
         // Reading / karaoke state.
         this._fullText = '';
@@ -208,6 +211,7 @@ export const ConchOverlay = GObject.registerClass({
     showText(text) {
         this._cancelNoticeTimeout();
         this._cancelKaraoke();
+        this._setBaseColor(DEFAULT_TEXT_COLOR);
         this._fullText = '';
         this._setWidthForMonitor();
         this._label.set_text(text);
@@ -233,6 +237,7 @@ export const ConchOverlay = GObject.registerClass({
     showNotice(message) {
         this._cancelNoticeTimeout();
         this._cancelKaraoke();
+        this._setBaseColor(DEFAULT_TEXT_COLOR);
         this._fullText = '';
         this._setWidthForMonitor();
         this._label.set_text(message);
@@ -401,43 +406,88 @@ export const ConchOverlay = GObject.registerClass({
         return weight;
     }
 
+    _readingRuns() {
+        const length = this._fullText.length;
+        const bounds = new Set([0, length]);
+        const addSpan = span => {
+            if (!span)
+                return;
+            bounds.add(Math.min(Math.max(span.start, 0), length));
+            bounds.add(Math.min(Math.max(span.end, 0), length));
+        };
+        addSpan(this._sentenceSpan);
+        addSpan(this._wordSpan);
+
+        const points = [...bounds].sort((a, b) => a - b);
+        const runs = [];
+        for (let i = 0; i < points.length - 1; i++) {
+            const start = points[i];
+            const end = points[i + 1];
+            if (end <= start)
+                continue;
+
+            const inWord = this._wordSpan &&
+                start >= this._wordSpan.start && end <= this._wordSpan.end;
+            const inSentence = this._sentenceSpan &&
+                start >= this._sentenceSpan.start &&
+                end <= this._sentenceSpan.end;
+            const fg = inWord ? WORD_FOREGROUND
+                : inSentence ? SENTENCE_COLOR : DEFAULT_TEXT_COLOR;
+            const bg = inWord ? WORD_BACKGROUND : null;
+
+            const last = runs[runs.length - 1];
+            if (last && last.fg === fg && last.bg === bg)
+                last.end = end;
+            else
+                runs.push({start, end, fg, bg});
+        }
+        return runs;
+    }
+
+    _setBaseColor(color) {
+        if (this._baseColor === color)
+            return;
+        this._baseColor = color;
+        this._applyAppearance();
+    }
+
     _renderReading() {
         if (!this._fullText) {
+            this._setBaseColor(DEFAULT_TEXT_COLOR);
             this._label.set_text('');
             return;
         }
 
-        // Open/close tags are applied in a fixed order so nesting stays
-        // valid even when spans share a boundary: sentence opens before the
-        // word, and the word closes before the sentence.
-        const ops = [];
-        if (this._sentenceSpan) {
-            ops.push({
-                pos: this._sentenceSpan.start,
-                order: 1,
-                tag: `<span foreground="${SENTENCE_COLOR}">`,
-            });
-            ops.push({pos: this._sentenceSpan.end, order: 4, tag: '</span>'});
+        const runs = this._readingRuns();
+        if (!runs.length) {
+            this._setBaseColor(DEFAULT_TEXT_COLOR);
+            this._label.set_text('');
+            return;
         }
-        if (this._wordSpan) {
-            ops.push({
-                pos: this._wordSpan.start,
-                order: 2,
-                tag: `<span background="${WORD_BACKGROUND}" foreground="#ffffff">`,
-            });
-            ops.push({pos: this._wordSpan.end, order: 3, tag: '</span>'});
-        }
-        ops.sort((a, b) => a.pos - b.pos || a.order - b.order);
+
+        // St applies the label's CSS color as a foreground attribute covering
+        // the whole text, starting at index 0. ClutterText merges that into
+        // the markup attribute list, and Pango lets it replace any markup
+        // foreground attribute that also starts at index 0 - which would drop
+        // the highlight on the very first sentence. So the first run's
+        // foreground comes from the CSS color, and every other run gets its
+        // own markup span.
+        const baseColor = runs[0].fg;
+        this._setBaseColor(baseColor);
 
         let markup = '';
-        let cursor = 0;
-        for (const op of ops) {
-            const pos = Math.min(Math.max(op.pos, cursor), this._fullText.length);
-            markup += GLib.markup_escape_text(this._fullText.slice(cursor, pos), -1);
-            markup += op.tag;
-            cursor = pos;
+        for (const run of runs) {
+            const escaped = GLib.markup_escape_text(
+                this._fullText.slice(run.start, run.end), -1);
+            const attrs = [];
+            if (run.start > 0 && run.fg !== baseColor)
+                attrs.push(`foreground="${run.fg}"`);
+            if (run.bg)
+                attrs.push(`background="${run.bg}"`);
+            markup += attrs.length
+                ? `<span ${attrs.join(' ')}>${escaped}</span>`
+                : escaped;
         }
-        markup += GLib.markup_escape_text(this._fullText.slice(cursor), -1);
         this._label.clutter_text.set_markup(markup);
     }
 
@@ -458,7 +508,7 @@ export const ConchOverlay = GObject.registerClass({
     _applyAppearance() {
         const size = this._settings.get_int('font-size');
         const font = this._settings.get_string('font');
-        let style = `font-size: ${size}px;`;
+        let style = `font-size: ${size}px; color: ${this._baseColor};`;
         if (font === 'opendyslexic')
             style += ' font-family: "OpenDyslexic", sans-serif;';
         this._label.set_style(style);

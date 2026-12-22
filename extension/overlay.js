@@ -156,9 +156,15 @@ export const ConchOverlay = GObject.registerClass({
         // DragAction, so pointer events are handled directly. The header
         // grabs the pointer on press, so motion keeps arriving even when
         // the pointer leaves the actor.
+        //
+        // Returning EVENT_STOP here makes Clutter cancel every action in the
+        // event chain - including the St.Button's internal ClickGesture - so
+        // presses that land on a button must be left alone.
         this._dragOffset = null;
         this._header.connect('button-press-event', (_actor, event) => {
             if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+                return Clutter.EVENT_PROPAGATE;
+            if (this._pressedOnButton(event))
                 return Clutter.EVENT_PROPAGATE;
 
             const [stageX, stageY] = event.get_coords();
@@ -277,6 +283,16 @@ export const ConchOverlay = GObject.registerClass({
         this._cancelNoticeTimeout();
         this._cancelKaraoke();
         super.hide();
+    }
+
+    _pressedOnButton(event) {
+        let actor = global.stage.get_event_actor(event);
+        while (actor && actor !== this._header) {
+            if (actor instanceof St.Button)
+                return true;
+            actor = actor.get_parent();
+        }
+        return false;
     }
 
     _makeButton(iconName, callback) {
